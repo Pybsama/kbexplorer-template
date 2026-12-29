@@ -116,12 +116,23 @@ export function validateAgainstSchema(schema, value, path = 'root') {
   const errors = [];
   const expectedType = schema.type;
 
-  if (expectedType && expectedType !== 'object' && typeof value !== expectedType) {
+  if (expectedType === 'array' && !Array.isArray(value)) {
+    errors.push(`${path}: Expected array but received ${value === null ? 'null' : typeof value}`);
+  }
+
+  if (expectedType && expectedType !== 'object' && expectedType !== 'array' && typeof value !== expectedType) {
     errors.push(`${path}: Expected ${expectedType} but received ${typeof value}`);
   }
 
   if (expectedType === 'object' && (value === null || typeof value !== 'object' || Array.isArray(value))) {
     errors.push(`${path}: Expected object but received ${Array.isArray(value) ? 'array' : typeof value}`);
+  }
+
+  if (Array.isArray(value) && schema.items) {
+    value.forEach((item, index) => {
+      const result = validateAgainstSchema(schema.items, item, `${path}[${index}]`);
+      errors.push(...result.errors);
+    });
   }
 
   if (schema.enum && Array.isArray(schema.enum) && value !== undefined && value !== null && !schema.enum.includes(value)) {
@@ -218,8 +229,8 @@ export function getActionInputSchema(actionName) {
           title: { type: 'string' },
           theme: { type: 'string', enum: ['dark', 'light', 'sepia', 'ocean'] },
           status: { type: 'string', enum: ['loading', 'ready', 'empty', 'error'] },
-          items: { type: 'array' },
-          links: { type: 'array' },
+          items: { type: 'array', items: { type: 'object' } },
+          links: { type: 'array', items: { type: 'object' } },
           metadata: { type: 'object' },
         },
         required: ['artifactId'],

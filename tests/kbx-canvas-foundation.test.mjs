@@ -97,6 +97,39 @@ describe('kbx canvas foundation', () => {
     expect(stateStore.has('artifact-1')).toBe(true);
   });
 
+  it('routes SDK canvas action input to the artifact opened by that instance', async () => {
+    const stateStore = new Map();
+    const provider = createCanvasProvider({
+      bridge: { port: 3000, publishState: () => {} },
+      stateStore,
+    });
+
+    expect(provider.inputSchema.properties.artifactId.type).toBe('string');
+    await provider.open({ instanceId: 'panel-a', input: { artifactId: 'artifact-a' } });
+    await provider.open({ instanceId: 'panel-b', input: { artifactId: 'artifact-b' } });
+
+    const action = provider.actions.find(({ name }) => name === 'append_item');
+    const result = await action.handler({
+      instanceId: 'panel-a',
+      actionName: 'append_item',
+      input: { title: 'SDK action', status: 'done' },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(stateStore.get('artifact-a').items[0].title).toBe('SDK action');
+    expect(stateStore.get('artifact-b').items).toHaveLength(0);
+    const invalid = await action.handler({ instanceId: 'panel-a', input: { status: 'done' } });
+    expect(invalid.ok).toBe(false);
+    expect(stateStore.get('artifact-a').items).toHaveLength(1);
+    const setState = provider.actions.find(({ name }) => name === 'set_state');
+    await setState.handler({ instanceId: 'panel-a', input: { artifactId: 'artifact-b', title: 'Updated A' } });
+    expect(stateStore.get('artifact-a').title).toBe('Updated A');
+    expect(stateStore.get('artifact-b').title).not.toBe('Updated A');
+    await provider.onClose({ instanceId: 'panel-a' });
+    expect((await action.handler({ instanceId: 'panel-a', input: { title: 'Closed' } })).ok).toBe(false);
+    expect((await action.handler({ instanceId: 'unknown', input: { title: 'Missing' } })).ok).toBe(false);
+  });
+
   it('supports append_link and validates the matching action schema before mutation', () => {
     const state = createFoundationState({ artifactId: 'artifact-x', title: 'Link canvas' });
     const updated = applyAction(state, 'append_link', { label: 'Docs', href: 'https://example.com/docs' });
@@ -104,6 +137,58 @@ describe('kbx canvas foundation', () => {
     expect(updated.links).toHaveLength(1);
     expect(updated.links[0].href).toBe('https://example.com/docs');
     expect(validateAgainstSchema(getActionInputSchema('append_link'), { label: 'Docs' }).valid).toBe(false);
+  });
+
+  it('accepts array fields in SDK set_state actions and rejects non-arrays', async () => {
+    const stateStore = new Map();
+    const provider = createCanvasProvider({
+      bridge: { port: 3000, publishState: () => {} },
+      stateStore,
+    });
+    await provider.open({ instanceId: 'panel-a', input: { artifactId: 'artifact-a' } });
+    const setState = provider.actions.find(({ name }) => name === 'set_state');
+
+    const empty = await setState.handler({ instanceId: 'panel-a', input: { items: [], links: [] } });
+    expect(empty.ok).toBe(true);
+    const populated = await setState.handler({
+      instanceId: 'panel-a',
+      input: { items: [{ title: 'Item' }], links: [{ href: 'https://example.com' }] },
+    });
+    expect(populated.ok).toBe(true);
+    expect(populated.state.items).toHaveLength(1);
+    expect(populated.state.links).toHaveLength(1);
+    for (const invalid of [null, {}, 'invalid']) {
+      expect((await setState.handler({ instanceId: 'panel-a', input: { items: invalid } })).ok).toBe(false);
+      expect((await setState.handler({ instanceId: 'panel-a', input: { links: invalid } })).ok).toBe(false);
+    }
+    expect(stateStore.get('artifact-a').items).toHaveLength(1);
+    expect(stateStore.get('artifact-a').links).toHaveLength(1);
+  });
+
+  it('accepts set_state without an artifact ID in the published schema', () => {
+    const provider = createCanvasProvider({ bridge: { port: 3000 }, stateStore: new Map() });
+    const setState = provider.actions.find(({ name }) => name === 'set_state');
+    expect(validateAgainstSchema(setState.inputSchema, { items: [], links: [] }).valid).toBe(true);
+    expect(validateAgainstSchema(getActionInputSchema('set_state'), { items: [], links: [] }).valid).toBe(false);
+  });
+
+  it('rejects malformed state array entries without throwing or changing state', async () => {
+    const stateStore = new Map();
+    const provider = createCanvasProvider({ bridge: { port: 3000 }, stateStore });
+    await provider.open({ instanceId: 'panel-a', input: { artifactId: 'artifact-a' } });
+    const setState = provider.actions.find(({ name }) => name === 'set_state');
+    const initial = stateStore.get('artifact-a');
+
+    for (const field of ['items', 'links']) {
+      for (const invalid of [null, 'invalid', 2, []]) {
+        const input = { [field]: [invalid] };
+        expect(validateAgainstSchema(setState.inputSchema, input).valid).toBe(false);
+        const result = await setState.handler({ instanceId: 'panel-a', input });
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain(`${field}[0]`);
+        expect(stateStore.get('artifact-a')).toBe(initial);
+      }
+    }
   });
 
   it('serves canvas HTML and rejects malformed POST state updates through the validated boundary', async () => {

@@ -14,6 +14,34 @@ test.describe('Navigation', () => {
     await expect(page.locator('.kb-prose')).toBeVisible({ timeout: 10000 });
   });
 
+  test('node shortcuts respect modified and already handled keys', async ({ page }) => {
+    await page.goto('/#/node/readme');
+    await expect(page.locator('.kb-prose')).toBeVisible({ timeout: 10000 });
+    const start = page.url();
+
+    await page.keyboard.press('Alt+ArrowLeft');
+    await expect(page).toHaveURL(start);
+
+    await page.evaluate(() => {
+      document.addEventListener('keydown', e => e.preventDefault(), { once: true });
+    });
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(start);
+
+    await page.keyboard.press('ArrowRight');
+    await expect(page).not.toHaveURL(start);
+  });
+
+  test('the theme menu owns its arrow keys', async ({ page }) => {
+    await page.goto('/#/node/readme');
+    const trigger = page.getByRole('button', { name: 'Choose theme' });
+    await trigger.press('Enter');
+    await expect(page.getByRole('menu')).toBeVisible();
+
+    await page.keyboard.press('ArrowRight');
+    await expect(page).toHaveURL(/#\/node\/readme$/);
+  });
+
   test('browser back button works', async ({ page }) => {
     await page.goto('/#/node/readme', { timeout: 60000 });
     await page.waitForSelector('.kb-prose', { timeout: 10000 });

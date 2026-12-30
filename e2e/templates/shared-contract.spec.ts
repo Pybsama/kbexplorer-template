@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test';
-import { templateDescriptor as atlasDescriptor } from '../../packages/template-atlas/src/template';
 import { templateDescriptor as briefDescriptor } from '../../packages/template-brief/src/template';
 import { templateDescriptor as fieldGuideDescriptor } from '../../packages/template-field-guide/src/template';
 
@@ -7,7 +6,10 @@ async function verifyTemplate(page: import('@playwright/test').Page, url: string
   await page.goto(url);
   await expect(page.getByRole('heading', { name: heading, exact: false }).first()).toBeVisible();
   await expect(page.getByText(summary, { exact: false }).first()).toBeVisible();
+  await expectNoOverflow(page);
+}
 
+async function expectNoOverflow(page: import('@playwright/test').Page) {
   const widths = await page.evaluate(() => ({
     document: document.documentElement.scrollWidth,
     viewport: document.documentElement.clientWidth,
@@ -15,13 +17,13 @@ async function verifyTemplate(page: import('@playwright/test').Page, url: string
   expect(widths.document).toBeLessThanOrEqual(widths.viewport);
 }
 
-test('Atlas exposes its public descriptor journey without overflow', async ({ page }) => {
-  await verifyTemplate(
-    page,
-    'http://127.0.0.1:4175/',
-    atlasDescriptor.title,
-    atlasDescriptor.summary,
-  );
+// Atlas is the full repository explorer, so its journey starts at the
+// content-configured landing page rather than a descriptor-titled scaffold.
+test('Atlas exposes its landing journey without overflow', async ({ page }) => {
+  await page.goto('http://127.0.0.1:4175/');
+  await expect(page.getByRole('button', { name: 'Explore the Graph' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Browse All Nodes' })).toBeVisible();
+  await expectNoOverflow(page);
 });
 
 test('Brief exposes its public descriptor journey without overflow', async ({ page }) => {

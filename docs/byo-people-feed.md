@@ -3,10 +3,10 @@
 > The supported **bring-your-own (BYO)** contract for supplying `person` nodes to the
 > content-model engine. An external pipeline — e.g. a Microsoft Graph org snapshot
 > plus announced-reorg deltas — can emit files that conform to this contract and they
-> will pass validation and render in the bespoke [`PersonView`](../src/views/viewers/PersonView.tsx).
+> will pass validation and render in the bespoke [`PersonView`](../packages/template-atlas/src/views/viewers/PersonView.tsx).
 >
 > Read alongside the [Work-Graph Vocabulary](work-graph-vocabulary.md) (the §2.4 `person`
-> shape and §4 resolution rules) and the [content-model ingestion pipeline README](../src/engine/content-model/README.md).
+> shape and §4 resolution rules) and the [content-model ingestion pipeline README](../packages/template-atlas/src/engine/content-model/README.md).
 >
 > **Accuracy promise:** every field below is read by code in this repo. Do not invent
 > fields — unknown keys are *carried through* verbatim (see §7) but are not interpreted.
@@ -71,7 +71,7 @@ not shown.
 
 `PersonView` also renders an **"Active work"** section from `login`, `activeIssues` and
 `activePRs`. **A BYO feed must not supply these** — they are injected at graph-build time by
-the [`PersonProvider`](../src/engine/providers/person-provider.ts) from live GitHub activity
+the [`PersonProvider`](../packages/template-atlas/src/engine/providers/person-provider.ts) from live GitHub activity
 (see §8). If you hand-write them they will simply be overwritten when the descriptor is
 matched to a GitHub login, or render stale data if it is not.
 
@@ -92,8 +92,8 @@ matched to a GitHub login, or render stale data if it is not.
   stable, lowercase, URL-safe handle (e.g. `ada`, `kwame`).
 - **URN:** because `person` is authority-scoped, the canonical identifier is
   `{base}{id}` where `{base}` is the `person` prefix from `index/context.jsonld`. With the
-  template's context (`"person": "kg://xbox.com/people/"`), `id: ada` →
-  `kg://xbox.com/people/ada`.
+  template's context (`"person": "kg://anokye-labs/people/"`), `id: ada` →
+  `kg://anokye-labs/people/ada`.
 - **The `person` prefix MUST exist in `index/context.jsonld`.** URN bases come from the
   JSON-LD context **only** — they are never hardcoded. A missing `person` prefix produces a
   hard `unknown-prefix` **error** and the node is dropped. The BYO pipeline must guarantee
@@ -160,7 +160,7 @@ builder (`emitNode`) produces a `KBNode` whose `jsonld` envelope is:
   // ...verbatim person record fields (name, role, email, alias, manager, ...),
   "lifecycle": "durable",            // surfaced from lifecycle.yaml (person is durable)
   "@context": { /* from index/context.jsonld */ },
-  "@id": "kg://xbox.com/people/<id>", // === identity URN
+  "@id": "kg://anokye-labs/people/<id>", // === identity URN
   "@type": "person"
 }
 ```
@@ -233,7 +233,7 @@ context declares the `person` prefix. The graph-validation gate surfaces these c
 ## 8. Bridging to live GitHub work
 
 A `person` descriptor and a **work-derived** person node are reconciled by the
-[`PersonProvider`](../src/engine/providers/person-provider.ts), which runs after the content
+[`PersonProvider`](../packages/template-atlas/src/engine/providers/person-provider.ts), which runs after the content
 model is built:
 
 - It scans **open** issues and PRs and groups them by GitHub `login` (author or assignee).
@@ -257,7 +257,7 @@ chosen slug, keep `id` as the slug and put the login in `alias`.
 ```yaml
 # content-model/people/ada.yaml
 "@type": person
-id: ada                 # slug → URN kg://xbox.com/people/ada
+id: ada                 # slug → URN kg://anokye-labs/people/ada
 alias: aokonkwo         # GitHub login → live-work bridge + inbound alias-FK target
 name: Ada Okonkwo
 role: Engineering Lead
@@ -268,6 +268,6 @@ knowledgeAreas:
   - TypeScript
 ```
 
-This yields a `person` node with identity `kg://xbox.com/people/ada`, a `reports-to` edge to
-`kg://xbox.com/people/kwame` (or a stub if Kwame is outside the snapshot), and — if the
+This yields a `person` node with identity `kg://anokye-labs/people/ada`, a `reports-to` edge to
+`kg://anokye-labs/people/kwame` (or a stub if Kwame is outside the snapshot), and — if the
 GitHub login `aokonkwo` has open issues/PRs — an enriched "Active work" section.

@@ -1,0 +1,13 @@
+"@type": squad
+id: reader-guide
+name: Reader Guide
+mission: Help readers find their way
+dri: aokonkwo
+members:
+  - ada
+  - ben
+workstream: content-discovery
+legacyOwner: bcarter
+knowledgeAreas:
+  - ML
+  - accessibility

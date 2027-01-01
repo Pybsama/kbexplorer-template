@@ -4,10 +4,16 @@
  * and produces a JSON manifest of all icon families with metadata and SVG paths.
  *
  * Output: packages/template-atlas/src/generated/icon-manifest.json
+ *
+ * The committed manifest decides which families are included. A run refreshes
+ * those and lists any others it skipped. To add families, pass their names:
+ *
+ *   node scripts/generate-icon-manifest.js --add "Access Time" --add Airplane
  */
 import { readFileSync, readdirSync, existsSync, writeFileSync, statSync } from 'node:fs'
 import { resolve, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = resolve(__dirname, '..')
@@ -19,18 +25,33 @@ if (!existsSync(assetsDir)) {
   process.exit(1)
 }
 
+const toId = (name) => name.toLowerCase().replace(/\s+/g, '-')
+
+const { values } = parseArgs({ options: { add: { type: 'string', multiple: true, default: [] } } })
+const previousManifest = JSON.parse(readFileSync(outPath, 'utf8'))
+const previousById = new Map(previousManifest.families.map((family) => [family.id, family]))
+const included = new Set([
+  ...previousManifest.families.map((f) => f.id),
+  ...values.add.map(toId),
+])
+const skipped = []
+const missingSvgs = []
+
 console.log('[icons] Scanning icon families...')
 
 const families = []
 
 for (const dir of readdirSync(assetsDir)) {
-  // KBX has no use for product-branded icons.
-  if (/^xbox\b/i.test(dir)) continue
   const familyDir = join(assetsDir, dir)
   if (!statSync(familyDir).isDirectory()) continue
 
   const metaPath = join(familyDir, 'metadata.json')
   if (!existsSync(metaPath)) continue
+
+  if (!included.has(toId(dir))) {
+    skipped.push(dir)
+    continue
+  }
 
   try {
     const meta = JSON.parse(readFileSync(metaPath, 'utf8'))
@@ -63,8 +84,17 @@ for (const dir of readdirSync(assetsDir)) {
       svgContent = readFileSync(join(svgDir, repr.file), 'utf8')
     }
 
+    const previousSvg = previousById.get(toId(dir))?.svg
+    if (
+      typeof previousSvg === 'string'
+      && previousSvg.trim().length > 0
+      && (typeof svgContent !== 'string' || svgContent.trim().length === 0)
+    ) {
+      missingSvgs.push(toId(dir))
+    }
+
     families.push({
-      id: dir.toLowerCase().replace(/\s+/g, '-'),
+      id: toId(dir),
       name: meta.name || dir,
       description: meta.description || '',
       metaphors: meta.metaphor || [],
@@ -76,6 +106,20 @@ for (const dir of readdirSync(assetsDir)) {
   } catch {
     // skip malformed entries
   }
+}
+
+// The next run reads this list, so a family lost here would stay lost.
+const found = new Set(families.map((f) => f.id))
+const missing = [...included].filter((id) => !found.has(id))
+if (missing.length) {
+  console.error(`[icons] Could not read: ${missing.join(', ')}. The manifest was not changed.`)
+  console.error('[icons] If Fluent dropped an icon, delete its entry from the manifest and run again.')
+  process.exit(1)
+}
+
+if (missingSvgs.length) {
+  console.error(`[icons] Missing SVG: ${missingSvgs.join(', ')}. The manifest was not changed.`)
+  process.exit(1)
 }
 
 // Sort alphabetically
@@ -90,3 +134,6 @@ const manifest = {
 
 writeFileSync(outPath, JSON.stringify(manifest, null, 2))
 console.log(`[icons] Written ${families.length} families to ${outPath}`)
+if (skipped.length) {
+  console.log(`[icons] Skipped ${skipped.length} families not in the manifest: ${skipped.join(', ')}`)
+}
